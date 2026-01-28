@@ -1,0 +1,350 @@
+---
+title: "Untitled"
+author: "Hani Nasar"
+date: "`r Sys.Date()`"
+output: word_document
+---
+
+```{r, include = FALSE}
+setwd("C:/Users/hp/Downloads/FCCU/Semester 8/414/Mid term project")
+
+# Load necessary libraries
+library(MASS) # for LDA and QDA
+library(class) # for KNN
+library(caret) # for confusionMatrix
+
+cirrhosis <- read.csv("cirrhosis.csv")
+
+# Remove the ID column
+cirrhosis$ID <- NULL
+
+# Convert categorical variables to factor type
+
+cirrhosis$Status <- as.factor(cirrhosis$Status)
+cirrhosis$Drug <- as.factor(cirrhosis$Drug)
+cirrhosis$Sex <- as.factor(cirrhosis$Sex)
+cirrhosis$Ascites <- as.factor(cirrhosis$Ascites)
+cirrhosis$Hepatomegaly <- as.factor(cirrhosis$Hepatomegaly)
+cirrhosis$Spiders <- as.factor(cirrhosis$Spiders)
+cirrhosis$Edema <- as.factor(cirrhosis$Edema)
+cirrhosis$Stage <- as.factor(cirrhosis$Stage)
+
+cirrhosis_clean <- na.omit(cirrhosis)
+```
+
+
+# Introduction
+
+Cirrhosis is a late stage of scarring (fibrosis) of the liver caused by many forms of liver diseases and conditions, such as hepatitis and chronic alcoholism. The following data contains the information collected from the Mayo Clinic trial in primary biliary cirrhosis (PBC) of the liver conducted between 1974 and 1984. 
+
+A total of 424 PBC patients, referred to Mayo Clinic during that ten-year interval, met eligibility criteria for the randomized placebo-controlled trial of the drug D-penicillamine. The first 312 cases in the dataset participated in the randomized trial and contain largely complete data. The additional 112 cases did not participate in the clinical trial but consented to have basic measurements recorded and to be followed for survival. Six of those cases were lost to follow-up shortly after diagnosis, so the data here are on an additional 106 cases as well as the 312 randomized participants.
+
+Include details about cirrhosis stage and other variables. 
+
+```{r, echo = FALSE}
+# Plotting distribution of Stage
+library(ggplot2)
+ggplot(cirrhosis_clean, aes(x = Stage)) + geom_bar()
+```
+
+# Methodology 
+
+In our analysis, we explored different statistical learning methods to create models that predict the Stage of cirrhosis from clinical and demographic variables. Here's a walkthrough of the thought process and explanations of the methods and models:
+
+## Choice of Models
+Multinomial Logistic Regression was not considered because although it can handle a multi-class response variable like Stage, which has four levels, we opted for methods that can provide a better interpretive framework for the multi-class setting.
+
+Quadratic Discriminant Analysis (QDA) was not utilized due to the presence of a class with few observations. QDA requires estimating a covariance matrix for each class, and having a small sample size for any class can result in unreliable estimates, thus compromising the model's integrity.
+
+```{r}
+# Split the data into training and testing sets
+set.seed(123) # for reproducibility
+library(caret)
+index <- createDataPartition(cirrhosis_clean$Stage, p = 0.7, list = FALSE)
+train_set <- cirrhosis_clean[index, ]
+test_set <- cirrhosis_clean[-index, ]
+```
+
+
+## LDA Model Explanation
+
+```{r}
+# LDA Model
+lda_fit <- lda(Stage ~ ., data = train_set)
+lda_pred <- predict(lda_fit, test_set)$class
+lda_confusion <- confusionMatrix(as.factor(lda_pred), as.factor(test_set$Stage))
+```
+
+
+Given these considerations, Linear Discriminant Analysis (LDA) was employed. LDA is particularly well-suited for situations where we assume identical covariance matrices across classes and where we have a reasonable sample size for each class—conditions that are assumed to be met in this context.
+
+The code provided accomplishes the following steps:
+
+- Train-Test Split: The data is split into a training set and a test set using the createDataPartition function from the caret package, with 70% of the data allocated for training and 30% for testing. This is a standard practice to assess model performance and ensure that the model can generalize well to new, unseen data.
+
+- Model Fitting: An LDA model is fitted to the training data with Stage as the response variable and all other variables as predictors. LDA tries to find a linear combination of features that separates the classes.
+
+- Prediction: The predict function is used to classify observations in the test set based on the fitted LDA model.
+
+- Accuracy Calculation: A confusion matrix is generated to assess the accuracy of the LDA model on the test set. This matrix provides a comprehensive view of how well the model is classifying the observations into the correct Stage.
+
+```{r}
+print(lda_confusion$table)
+lda_accuracy <- lda_confusion$overall['Accuracy']
+print(paste("LDA Test Accuracy:", lda_accuracy))
+```
+
+
+The output displays the overall test accuracy of the LDA model, which is a measure of how often the model correctly predicts the stage of cirrhosis. A high accuracy rate would indicate a model that performs well on the test data, suggesting good generalization. However, it is important to consider other metrics beyond accuracy, such as precision, recall, and F1-score, especially in the context of imbalanced classes.
+
+The accuracy of the LDA model, as reported by the code, indicates that approximately 59.25% of the test set stages are correctly predicted. This is a baseline performance against which we can compare other models or further tuned versions of the LDA model.
+
+
+## KNN Model Explanation:
+
+```{r, include = FALSE}
+# KNN Model
+# Removing NA values if not done previously
+train_set <- na.omit(train_set)
+test_set <- na.omit(test_set)
+
+# Converting factors to dummy variables, except for the response variable
+train_set_dummy <- model.matrix(~ . - 1, data = train_set[, -which(names(train_set) == "Stage")])
+test_set_dummy <- model.matrix(~ . - 1, data = test_set[, -which(names(test_set) == "Stage")])
+
+# Add back the response variable
+train_set_dummy <- data.frame(train_set_dummy, Stage = train_set$Stage)
+test_set_dummy <- data.frame(test_set_dummy, Stage = test_set$Stage)
+
+# Scale features
+train_set_scaled <- scale(train_set_dummy[, -which(names(train_set_dummy) == "Stage")])
+test_set_scaled <- scale(test_set_dummy[, -which(names(test_set_dummy) == "Stage")])
+
+# Re-add the response variable
+train_set_scaled <- data.frame(train_set_scaled, Stage = train_set$Stage)
+test_set_scaled <- data.frame(test_set_scaled, Stage = test_set$Stage)
+```
+
+```{r}
+library(class)
+k <- sqrt(nrow(train_set_scaled))  # Choosing k as the square root of the number of observations
+k <- floor(k)
+
+knn_pred <- knn(train = train_set_scaled[, -which(names(train_set_scaled) == "Stage")],
+                test = test_set_scaled[, -which(names(test_set_scaled) == "Stage")],
+                cl = train_set_scaled$Stage,
+                k = k)
+
+# Check results
+table(knn_pred, test_set_scaled$Stage)
+
+# Create a confusion matrix
+knn_confusion <- confusionMatrix(as.factor(knn_pred), as.factor(test_set_scaled$Stage))
+```
+
+
+- Parameter Selection: The choice of k, the number of neighbors considered, directly influences the classification. A common approach is to set k to the square root of the number of observations in the training set, which has been done here. This balances the bias-variance tradeoff: too small a value of k makes the algorithm sensitive to noise, and too large values make it overly general.
+
+- Scaling: KNN requires feature scaling because it uses distance metrics (like Euclidean distance) to determine the nearest neighbors. Without scaling, variables with larger ranges could unduly influence the model. Hence, the training and testing sets are scaled before fitting the KNN model.
+
+- Prediction: Using the knn function from the class library, the model is used to predict the stage of cirrhosis for each case in the test set based on the closest k observations in the training set.
+
+- Model Evaluation: The model's accuracy is assessed by comparing the predicted stages against the actual stages in the test set, which is summarized in a confusion matrix. This matrix shows the number of correct and incorrect predictions for each stage, providing a clear picture of the model's performance across different classes.
+
+Results Explanation:
+
+```{r}
+print(knn_confusion$table)
+
+knn_accuracy <- knn_confusion$overall['Accuracy']
+
+print(paste("KNN Test Accuracy:", knn_accuracy))
+```
+
+
+The confusion matrix reveals the true positive and false positive rates across the different stages of cirrhosis, and the overall accuracy indicates the proportion of total correct predictions made by the model out of all predictions. In this instance, the KNN model achieves an accuracy of approximately 46.91% on the test set.
+
+This accuracy is a critical piece of information, as it suggests that the model correctly predicts the stage nearly half the time. However, accuracy alone can be misleading, especially in datasets where the classes are imbalanced. Therefore, it's also important to consider other metrics such as precision, recall, and the F1-score to get a fuller picture of model performance.
+
+```{r, echo = FALSE}
+library(caret)
+
+# Setting up cross-validation
+ctrl <- trainControl(method = "cv", number = 10)  # 10-fold CV
+
+# Train KNN with a range of k values
+knn_train <- train(Stage ~ ., data = train_set_scaled, method = "knn",
+                   trControl = ctrl,
+                   tuneGrid = expand.grid(.k = 1:20))  # Checking k from 1 to 20
+
+# Plotting to see which k performs best
+plot(knn_train)
+```
+
+
+From the graph shown in the cross-validation plot for the KNN model, we see fluctuations in accuracy as the number of neighbors varies. This indicates that the choice of k has a significant impact on the model's performance, and choosing the optimal k is key to improving model accuracy.
+
+Conclusion:
+
+```{r, echo = FALSE}
+
+library(knitr)
+
+# Create a data frame to hold the accuracies
+accuracy_data <- data.frame(
+  Model = c("LDA", "KNN"),
+  Accuracy = c(lda_accuracy, knn_accuracy)
+)
+
+# Print the table
+kable(accuracy_data, caption = "Test Accuracies of LDA and KNN Models")
+```
+
+
+While KNN offers an intuitive approach to classification, its performance in this case is modest. The LDA model outperformed KNN based on the test accuracy metric, indicating a better fit for the data. However, each model has its own set of assumptions and characteristics that might make one more suitable than the other depending on the specific context and requirements of the analysis.
+
+
+# Linear Regression, Predicting Biliburin (Quantitative variable)
+
+```{r, include=FALSE}
+# Re-split the data if necessary
+set.seed(123)
+train_index <- createDataPartition(cirrhosis_clean$Bilirubin, p = 0.7, list = FALSE)
+train_set_reg <- cirrhosis_clean[train_index, ]
+test_set_reg <- cirrhosis_clean[-train_index, ]
+```
+
+```{r}
+# Fit a linear regression model
+linear_fit <- lm(Bilirubin ~ ., data = train_set_reg)
+summary(linear_fit)
+```
+
+A linear regression model was first fitted using all available predictors. The summary of this model would have provided coefficients for each predictor, indicating their relationship with Bilirubin levels. It also offered statistics like the R-squared value, which quantifies how much of the variance in Bilirubin levels is explained by the model.
+
+## Stepwise Regression:
+
+```{r}
+# Stepwise regression using both forward and backward steps
+stepwise_fit <- step(linear_fit, direction="both", trace=FALSE)
+summary(stepwise_fit)
+```
+
+
+To refine the model, stepwise regression was employed. This technique iteratively adds and removes predictors based on their statistical significance, aiming to find a balance between model complexity and explanatory power. The direction "both" implies that the algorithm considered both forward and backward steps, which means it both added and removed predictors to find an optimal subset.
+
+The resulting model was summarized to review which predictors remained and their respective coefficients, as well as the overall fit statistics such as the Adjusted R-squared and p-values for the F-statistic. The Adjusted R-squared is particularly important as it adjusts for the number of predictors in the model, providing a more accurate measure of model fit.
+
+## Model Diagnostics:
+
+```{r}
+# Diagnostic plots for the stepwise model
+par(mfrow=c(2,2)) # Set up the plotting area to display 4 plots
+plot(stepwise_fit)
+```
+
+
+Diagnostic plots were generated for the stepwise model to assess whether it met the key assumptions of linear regression:
+
+- Residuals vs. Fitted: This plot helps check the linearity and homoscedasticity (constant variance) assumptions. Ideally, the residuals should be randomly scattered around the horizontal line with no discernible pattern.
+
+- Normal Q-Q: This plot assesses the normality of the residuals. If the residuals are normally distributed, the points should fall approximately along the reference line.
+
+- Scale-Location (or Spread-Location): This plot is another way to check homoscedasticity. A horizontal line with randomly spread points suggests homoscedasticity.
+
+- Residuals vs. Leverage: This helps identify influential observations. Points that stand out far to the right of the plot or far from the horizontal line could be influential.
+
+## Prediction and Model Evaluation:
+
+```{r}
+# Predicting on the test set using the stepwise model
+test_set_predictions <- predict(stepwise_fit, newdata = test_set_reg)
+
+# Calculate Mean Squared Error (MSE)
+mse <- mean((test_set_reg$Bilirubin - test_set_predictions)^2)
+print(mse)
+```
+
+
+The stepwise model was then used to make predictions on the test set, and the Mean Squared Error (MSE) was calculated. The MSE provides a measure of the average squared difference between the observed actual outcomes and the outcomes predicted by the model. A lower MSE indicates a better fit of the model to the data.
+
+The MSE value given by the output was approximately 10.66, which should be interpreted in the context of the range and distribution of Bilirubin levels in the dataset. For instance, an MSE of 10.66 could be considered high if the Bilirubin levels vary between 0 and 10 but might be low if they vary between 0 and 100.
+
+# Polynomial Regression Model:
+
+```{r}
+# Fit a second-degree polynomial regression model using selected variables
+selected_poly_fit <- lm(Bilirubin ~ poly(N_Days, 2) + poly(Status, 2) +
+                          poly(Edema, 2) + poly(Cholesterol, 2) +
+                          poly(Albumin, 2) + poly(Copper, 2) + poly(Alk_Phos, 2) +
+                          poly(SGOT, 2) + poly(Tryglicerides, 2) + poly(Prothrombin, 2),
+                        data = train_set_reg)
+
+summary(selected_poly_fit)
+```
+
+A second-degree polynomial regression model was fitted using selected variables that were identified as potentially having a non-linear relationship with Bilirubin. Each selected predictor was included in the model with both its linear and squared terms to capture curvature in the relationships.
+
+The summary of the initial polynomial model provides estimates for the linear and squared terms of each predictor. The presence of significant squared terms would suggest a non-linear relationship between that predictor and Bilirubin.
+
+## Stepwise Selection on Polynomial Model:
+
+```{r}
+# Then perform stepwise selection on the polynomial model
+step_selected_poly_fit <- step(selected_poly_fit, direction="both", trace=FALSE)
+summary(step_selected_poly_fit)
+```
+
+
+To refine the model further and ensure that we are only including meaningful predictors, a stepwise selection process was used on the polynomial model. This process iteratively evaluates the inclusion or exclusion of terms based on their statistical significance, similar to what we did with the linear model.
+
+The stepwise process resulted in a model that likely contains a mix of linear and non-linear terms, indicated by the significant coefficients in the summary. The goal of this approach is to keep the model as parsimonious as possible while improving the fit compared to the linear model.
+
+## Model Diagnostics:
+
+```{r}
+par(mfrow=c(2,2)) # Set up the plotting area to display 4 plots
+plot(step_selected_poly_fit)
+```
+
+Diagnostic plots were generated for the stepwise selected polynomial model to evaluate the four main assumptions of regression:
+
+- Linearity and Homoscedasticity: The "Residuals vs Fitted" plot is checked for random dispersion of points around the horizontal line, indicating that the relationship is linear and the variance of the errors is constant.
+
+- Normality of Errors: The "Normal Q-Q" plot shows how well the residuals match a normal distribution. Points following the reference line suggest the residuals are normally distributed.
+
+- Scale-Location: Similar to the first plot, this shows if residuals are spread equally along the ranges of predictors (homoscedasticity).
+
+- Influence: The "Residuals vs Leverage" plot helps to identify influential cases that might unduly affect the model's predictions.
+
+## Prediction and Model Evaluation:
+
+```{r}
+# Predicting on the test set using the stepwise model
+test_set_predictions2 <- predict(step_selected_poly_fit, newdata = test_set_reg)
+
+# Calculate Mean Squared Error (MSE)
+mse2 <- mean((test_set_reg$Bilirubin - test_set_predictions2)^2)
+print(mse2)
+```
+
+
+The MSE was calculated using predictions from the stepwise polynomial model on the test set to quantify the average squared difference between observed and predicted Bilirubin levels. A lower MSE suggests a better fit of the model to the data.
+
+From your results, the MSE for the polynomial regression is approximately 9.625, which is lower than the MSE from the linear model. This improvement suggests that accounting for non-linear relationships in the predictors has enhanced the model's predictive accuracy.
+
+## Conclusion:
+
+```{r, echo = FALSE}
+# Create a data frame to hold the MSEs
+mse_data <- data.frame(
+  Model = c("Linear Model", "Polynomial Model"),
+  MSE = c(mse, mse2)
+)
+
+# Print the table
+kable(mse_data, caption = "Mean Squared Errors of Prediction Models")
+```
+
+
+The polynomial regression model, with its stepwise-selected terms, appears to provide a better fit to the data than the simple linear model. This is evidenced by a lower MSE and likely by an increase in the Adjusted R-squared (not shown in your message but typically present in the summary output). However, the diagnostic plots should still be scrutinized to ensure that the more complex model hasn't introduced new issues such as overfitting, influential outliers, or violated assumptions. If any issues are apparent, they would need to be addressed before finalizing the model for use in predictions or inferential analysis.
